@@ -1,3 +1,4 @@
+import gzip
 from pathlib import Path
 
 import pytest
@@ -304,14 +305,16 @@ def test_clear_previous_outputs(tmp_path):
     report_dir.mkdir()
 
     old_bin = final_bins_dir / "old_prefix_bin1.fa"
+    old_compressed_bin = final_bins_dir / "old_prefix_bin2.fa.gz"
     old_report = report_dir / "input_bins_1.A.tsv"
     unrelated_file = final_bins_dir / "notes.txt"
-    for path in (old_bin, old_report, unrelated_file):
+    for path in (old_bin, old_compressed_bin, old_report, unrelated_file):
         path.write_text("x")
 
     io_manager.clear_previous_outputs(final_bins_dir, report_dir)
 
     assert not old_bin.exists()
+    assert not old_compressed_bin.exists()
     assert not old_report.exists()
     assert unrelated_file.exists()
 
@@ -372,3 +375,50 @@ def test_write_bins_fasta_from_contig_to_bin(tmp_path):
 
     assert (outdir / "bin1.fa").read_text() == ">contig1\nAAAA\n>contig3\nGGGG\n"
     assert (outdir / "bin2.fa").read_text() == ">contig2\nCCCC\n"
+
+
+def test_write_bins_fasta_from_contig_to_bin_compressed(tmp_path):
+    contigs_fasta = tmp_path / "contigs.fasta"
+    contigs_fasta.write_text(">contig1\nAAAA\n>contig2\nCCCC\n>contig3\nGGGG\n")
+    outdir = tmp_path / "final_bins"
+    outdir.mkdir()
+    # Plain file of a previous uncompressed run is replaced by the compressed one
+    (outdir / "bin1.fa").write_text(">stale\nTTTT\n")
+
+    io_manager.write_bins_fasta_from_contig_to_bin(
+        {"contig1": "bin1", "contig3": "bin1", "contig2": "bin2"},
+        contigs_fasta,
+        outdir,
+        max_buffer_size=1,  # flush after each contig: multi-member gzip files
+        compress=True,
+    )
+
+    assert sorted(p.name for p in outdir.iterdir()) == ["bin1.fa.gz", "bin2.fa.gz"]
+    with gzip.open(outdir / "bin1.fa.gz", "rt") as fl:
+        assert fl.read() == ">contig1\nAAAA\n>contig3\nGGGG\n"
+    with gzip.open(outdir / "bin2.fa.gz", "rt") as fl:
+        assert fl.read() == ">contig2\nCCCC\n"
+
+
+def test_write_bins_fasta_from_contig_to_bin_replaces_compressed(tmp_path):
+    contigs_fasta = tmp_path / "contigs.fasta"
+    contigs_fasta.write_text(">contig1\nAAAA\n")
+    outdir = tmp_path / "final_bins"
+    outdir.mkdir()
+    with gzip.open(outdir / "bin1.fa.gz", "wt") as fl:
+        fl.write(">stale\nTTTT\n")
+
+    io_manager.write_bins_fasta_from_contig_to_bin(
+        {"contig1": "bin1"}, contigs_fasta, outdir
+    )
+
+    assert sorted(p.name for p in outdir.iterdir()) == ["bin1.fa"]
+
+
+def test_list_bin_fasta_files(tmp_path):
+    for name in ("b.fa.gz", "a.fa", "notes.txt", "c.fasta"):
+        (tmp_path / name).write_text("x")
+    assert [p.name for p in io_manager.list_bin_fasta_files(tmp_path)] == [
+        "a.fa",
+        "b.fa.gz",
+    ]

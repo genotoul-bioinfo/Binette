@@ -71,13 +71,14 @@ class RunConfig:
     force: bool = False
     debug: bool = False
     write_fasta_bins: bool = True
+    compress_fasta_bins: bool = False
     show_progress: bool = True
 
     def selection_parameters(self) -> dict[str, Any]:
         """
         Parameters that change the final results without changing the intermediate
-        results (proteins, DIAMOND hits). Writing bin FASTA files is not one of them:
-        it is tracked separately.
+        results (proteins, DIAMOND hits). Writing bin FASTA files (and compressing
+        them) is not one of them: it is tracked separately.
         """
         return {
             "min_completeness": self.min_completeness,

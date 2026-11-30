@@ -83,7 +83,7 @@ Binette results are stored in the `results` directory. You can specify a differe
 
 In this directory you will find:
 - `final_bins_quality_reports.tsv`: This is a TSV (tab-separated values) file containing quality information about the final selected bins.
-- `final_bins/`: This directory stores all the selected bins in fasta format. Can be skipped with `--no-write-fasta-bins`.
+- `final_bins/`: This directory stores all the selected bins in fasta format (`.fa`). Use `--compress-fasta-bins` to write them gzip-compressed (`.fa.gz`), or `--no-write-fasta-bins` to skip them.
 - `final_contig_to_bin.tsv`: A headerless TSV file mapping each contig to its assigned bin. This format is much lighter than the fasta output to describe the final Binette bins.
 - `input_bins_quality_reports/`: A directory storing quality reports for the input bin sets, with files following the same structure as `final_bins_quality_reports.tsv`.
 - `temporary_files/`: This directory contains intermediate files (predicted proteins, DIAMOND alignments and a `checkpoint.json` file tracking them). They are reused to avoid recomputing time-consuming steps when Binette is run again in the same output directory (see [Resuming a run](#resuming-a-run-and-reusing-an-output-directory)).
@@ -113,7 +113,7 @@ Binette keeps track of its intermediate results in `temporary_files/`. When it i
 - Predicted proteins and DIAMOND alignments are reused only when they were computed from the same inputs (contig sequences, input bin sets, `--proteins` file and CheckM2 database) and their files are complete and unmodified. Otherwise they are recomputed, and Binette logs why.
 - If a previous run already completed with the same inputs and parameters, Binette reports that there is nothing to do and exits successfully.
 - Changing only parameters that affect bin selection (e.g. `--min_completeness`, `--contamination_weight`, `--prefix`) reuses the proteins and DIAMOND alignments and overwrites the final results.
-- `--no-write-fasta-bins` does not change the results: rerunning a completed run with or without it does not recompute anything. If bin FASTA files are missing or modified, they are written again from `final_contig_to_bin.tsv`.
+- `--no-write-fasta-bins` does not change the results: rerunning a completed run with or without it does not recompute anything. If bin FASTA files are missing or modified, they are written again from `final_contig_to_bin.tsv`. Toggling `--compress-fasta-bins` on a completed run only rewrites the bin FASTA files in the requested format.
 - Use `--no-resume` to recompute everything.
 
 To prevent accidentally mixing results from different analyses, Binette stops with an error if the output directory contains results computed from **different inputs**, or results from an older Binette version that cannot be verified. Use a different `--outdir`, or add `--force` to discard the previous intermediate files and overwrite the results.

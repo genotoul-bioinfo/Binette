@@ -1,3 +1,4 @@
+import gzip
 import logging
 from pathlib import Path
 
@@ -216,6 +217,29 @@ def test_bin_tables_input_and_resume(test_data_path: Path, tmp_path, caplog):
     assert result.exit_code == 0
     assert "Binette already completed" in caplog.text
     assert "Creating intermediate bins" not in caplog.text
+    assert {p.name: p.read_text() for p in final_bins_dir.glob("*.fa")} == bins_fasta
+
+    # --compress-fasta-bins: only the bin FASTA files are rewritten, compressed
+    result = run_binette(cmd_args + ["--compress-fasta-bins"], caplog)
+    assert result.exit_code == 0
+    assert "Binette already completed" in caplog.text
+    assert "Creating intermediate bins" not in caplog.text
+    assert not list(final_bins_dir.glob("*.fa"))
+    compressed_bins = {}
+    for path in final_bins_dir.glob("*.fa.gz"):
+        with gzip.open(path, "rt") as fl:
+            compressed_bins[path.name.removesuffix(".gz")] = fl.read()
+    assert compressed_bins == bins_fasta
+
+    # Same run again with compression: nothing to rewrite
+    result = run_binette(cmd_args + ["--compress-fasta-bins"], caplog)
+    assert result.exit_code == 0
+    assert "Writing selected bins FASTA files" not in caplog.text
+
+    # Back to plain FASTA files
+    result = run_binette(cmd_args, caplog)
+    assert result.exit_code == 0
+    assert not list(final_bins_dir.glob("*.fa.gz"))
     assert {p.name: p.read_text() for p in final_bins_dir.glob("*.fa")} == bins_fasta
 
     # --low_mem changes DIAMOND block size: DIAMOND and bin selection are rerun,

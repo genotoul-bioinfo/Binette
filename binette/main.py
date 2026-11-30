@@ -210,7 +210,7 @@ def binette(
         str,
         typer.Option(
             "--prefix",
-            help="Prefix to add to final bin names (e.g. '--prefix sample1' will produce 'sample1_bin1.fa', 'sample1_bin2.fa').",
+            help="Prefix to add to final bin names (e.g. '--prefix sample1' will produce 'sample1_bin1.fa', 'sample1_bin2.fa', or '.fa.gz' with --compress-fasta-bins).",
             rich_help_panel="Output and Runtime Control",
         ),
     ] = "binette",
@@ -367,6 +367,14 @@ def binette(
             rich_help_panel="Output and Runtime Control",
         ),
     ] = True,
+    compress_fasta_bins: Annotated[
+        bool,
+        typer.Option(
+            "--compress-fasta-bins",
+            help="Gzip-compress the final bin FASTA files (written as .fa.gz).",
+            rich_help_panel="Output and Runtime Control",
+        ),
+    ] = False,
 ) -> int:
     """Orchestrate the execution of the program"""
 
@@ -374,6 +382,12 @@ def binette(
     setup_logging(verbose=verbose, quiet=quiet)
 
     validate_bin_inputs(bin_dirs, contig2bin_tables)
+
+    if compress_fasta_bins and not write_fasta_bins:
+        logger.warning(
+            "--compress-fasta-bins has no effect with --no-write-fasta-bins: "
+            "no bin FASTA files are written."
+        )
 
     config = RunConfig(
         contigs=contigs,
@@ -395,6 +409,7 @@ def binette(
         force=force,
         debug=debug,
         write_fasta_bins=write_fasta_bins,
+        compress_fasta_bins=compress_fasta_bins,
         show_progress=progress and not quiet,
     )
 
