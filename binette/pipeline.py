@@ -253,19 +253,28 @@ def final_step_inputs(config: RunConfig, diamond_step_inputs: dict) -> dict:
     }
 
 
-def bins_fasta_step_inputs(contig2bin_table: Path) -> dict:
-    """Inputs of the bins FASTA step: the final bins it was written from."""
-    return {"contig2bin_table_sha256": checkpoint.sha256_file(contig2bin_table)}
+def bins_fasta_step_inputs(contig2bin_table: Path, compress: bool) -> dict:
+    """
+    Inputs of the bins FASTA step: the final bins it was written from and whether
+    the files are compressed.
+    """
+    return {
+        "contig2bin_table_sha256": checkpoint.sha256_file(contig2bin_table),
+        "compress": compress,
+    }
 
 
 def record_bins_fasta_step(
-    ckpt: checkpoint.Checkpoint, contig2bin_table: Path, final_bins_dir: Path
+    ckpt: checkpoint.Checkpoint,
+    contig2bin_table: Path,
+    final_bins_dir: Path,
+    compress: bool,
 ) -> None:
     """Record the final bins FASTA files in the checkpoint."""
     ckpt.record_step(
         "bins_fasta",
-        bins_fasta_step_inputs(contig2bin_table),
-        sorted(final_bins_dir.glob("*.fa")),
+        bins_fasta_step_inputs(contig2bin_table, compress),
+        io.list_bin_fasta_files(final_bins_dir),
     )
 
 
@@ -274,19 +283,21 @@ def ensure_bins_fasta(
     contig2bin_table: Path,
     contigs_fasta: Path,
     final_bins_dir: Path,
+    compress: bool,
 ) -> None:
     """
     Make sure the FASTA files of the final bins of a completed run are present and
-    intact. Missing or modified files are written again from the final contig2bin
-    table, without recomputing bin selection.
+    intact, and compressed as requested. Missing or modified files are written again
+    from the final contig2bin table, without recomputing bin selection.
 
     :param ckpt: Checkpoint of the run.
     :param contig2bin_table: Final contig2bin table of the completed run.
     :param contigs_fasta: Path to the contigs FASTA file.
     :param final_bins_dir: Directory of the final bins FASTA files.
+    :param compress: Whether the bin FASTA files are gzip-compressed.
     """
     is_valid, reason = ckpt.step_status(
-        "bins_fasta", bins_fasta_step_inputs(contig2bin_table)
+        "bins_fasta", bins_fasta_step_inputs(contig2bin_table, compress)
     )
     if is_valid:
         return
@@ -295,12 +306,15 @@ def ensure_bins_fasta(
         f"Writing selected bins FASTA files to '{final_bins_dir}' from "
         f"'{contig2bin_table}' ({reason})"
     )
-    for fasta_file in final_bins_dir.glob("*.fa"):
+    for fasta_file in io.list_bin_fasta_files(final_bins_dir):
         fasta_file.unlink()
     io.write_bins_fasta_from_contig_to_bin(
-        io.read_contig2bin_table(contig2bin_table), contigs_fasta, final_bins_dir
+        io.read_contig2bin_table(contig2bin_table),
+        contigs_fasta,
+        final_bins_dir,
+        compress=compress,
     )
-    record_bins_fasta_step(ckpt, contig2bin_table, final_bins_dir)
+    record_bins_fasta_step(ckpt, contig2bin_table, final_bins_dir, compress)
 
 
 def is_already_completed(
@@ -326,7 +340,11 @@ def is_already_completed(
 
     if config.write_fasta_bins:
         ensure_bins_fasta(
-            ckpt, paths.final_contig2bin_table, config.contigs, paths.final_bins_dir
+            ckpt,
+            paths.final_contig2bin_table,
+            config.contigs,
+            paths.final_bins_dir,
+            config.compress_fasta_bins,
         )
     logger.info(
         f"Binette already completed with identical inputs and parameters in '{config.outdir}': "
@@ -683,6 +701,7 @@ def write_final_outputs(
             config.contigs,
             outdir=paths.final_bins_dir,
             contigs_names=inputs.contigs_in_bins,
+            compress=config.compress_fasta_bins,
         )
 
     bin_quality.log_selected_bin_info(
@@ -699,4 +718,9 @@ def write_final_outputs(
     ckpt.record_step("final", final_inputs, final_outputs)
 
     if config.write_fasta_bins:
-        record_bins_fasta_step(ckpt, paths.final_contig2bin_table, paths.final_bins_dir)
+        record_bins_fasta_step(
+            ckpt,
+            paths.final_contig2bin_table,
+            paths.final_bins_dir,
+            config.compress_fasta_bins,
+        )

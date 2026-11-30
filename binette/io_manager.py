@@ -12,6 +12,32 @@ from binette.checkpoint import atomic_replace, partial_path
 
 logger = logging.getLogger(__name__)
 
+BIN_FASTA_SUFFIX = ".fa"
+COMPRESSED_BIN_FASTA_SUFFIX = ".fa.gz"
+# Gzip level of compressed bin FASTA files: same default as the gzip command line,
+# much faster than the maximum level for a slightly larger file.
+BIN_FASTA_COMPRESSLEVEL = 6
+
+
+def bin_fasta_suffix(compress: bool) -> str:
+    """Extension of the bin FASTA files, depending on whether they are compressed."""
+    return COMPRESSED_BIN_FASTA_SUFFIX if compress else BIN_FASTA_SUFFIX
+
+
+def list_bin_fasta_files(bins_dir: Path) -> list[Path]:
+    """
+    List the bin FASTA files written by Binette in a directory, compressed or not.
+
+    :param bins_dir: Directory of bin FASTA files.
+    :return: Sorted list of bin FASTA file paths.
+    """
+    return sorted(
+        [
+            *bins_dir.glob(f"*{BIN_FASTA_SUFFIX}"),
+            *bins_dir.glob(f"*{COMPRESSED_BIN_FASTA_SUFFIX}"),
+        ]
+    )
+
 
 def get_paths_common_prefix_suffix(
     paths: list[Path],
@@ -182,6 +208,7 @@ def write_bins_fasta(
     outdir: Path,
     contigs_names: list[str],
     max_buffer_size: int = 50_000_000,
+    compress: bool = False,
 ):
     """
     Write selected bins' contigs to separate FASTA files using pyfastx.Fastx (no index).
@@ -191,6 +218,7 @@ def write_bins_fasta(
     :param contigs_fasta: Path to the input FASTA file.
     :param outdir: Directory to save bin FASTA files.
     :param max_buffer_size: Maximum total character size to buffer before flushing.
+    :param compress: Write gzip-compressed FASTA files (.fa.gz) instead of plain ones (.fa).
     """
     # Map contig name to bin IDs
     contig_to_bin = {}
@@ -204,7 +232,7 @@ def write_bins_fasta(
     )
 
     write_bins_fasta_from_contig_to_bin(
-        contig_to_bin, contigs_fasta, outdir, max_buffer_size
+        contig_to_bin, contigs_fasta, outdir, max_buffer_size, compress=compress
     )
 
 
@@ -213,22 +241,27 @@ def write_bins_fasta_from_contig_to_bin(
     contigs_fasta: Path,
     outdir: Path,
     max_buffer_size: int = 50_000_000,
+    compress: bool = False,
 ):
     """
     Write one FASTA file per bin from a mapping of contig name to bin name.
+
+    Compressed files are appended to at each buffer flush, which produces valid
+    multi-member gzip files.
 
     :param contig_to_bin: Mapping of contig name to bin name.
     :param contigs_fasta: Path to the input FASTA file.
     :param outdir: Directory to save bin FASTA files.
     :param max_buffer_size: Maximum total character size to buffer before flushing.
+    :param compress: Write gzip-compressed FASTA files (.fa.gz) instead of plain ones (.fa).
     """
     outdir.mkdir(parents=True, exist_ok=True)
+    suffix = bin_fasta_suffix(compress)
 
-    # Clear existing files for the bins to write
+    # Clear existing files for the bins to write, compressed or not
     for bin_name in set(contig_to_bin.values()):
-        out_path = outdir / f"{bin_name}.fa"
-        if out_path.exists():
-            out_path.unlink()  # remove the file
+        for stale_suffix in (BIN_FASTA_SUFFIX, COMPRESSED_BIN_FASTA_SUFFIX):
+            (outdir / f"{bin_name}{stale_suffix}").unlink(missing_ok=True)
 
     buffer = defaultdict(list)
     buffer_size = 0
@@ -237,8 +270,15 @@ def write_bins_fasta_from_contig_to_bin(
         nonlocal buffer_size
         for bin_name, seqs in buffer.items():
             if seqs:
-                with open(outdir / f"{bin_name}.fa", "a") as f:
-                    f.writelines(seqs)
+                out_path = outdir / f"{bin_name}{suffix}"
+                if compress:
+                    with gzip.open(
+                        out_path, "at", compresslevel=BIN_FASTA_COMPRESSLEVEL
+                    ) as f:
+                        f.writelines(seqs)
+                else:
+                    with open(out_path, "a") as f:
+                        f.writelines(seqs)
         buffer.clear()
         buffer_size = 0
 
@@ -333,7 +373,7 @@ def clear_previous_outputs(final_bins_dir: Path, original_bin_report_dir: Path) 
     :param original_bin_report_dir: Directory of input bin quality reports.
     """
     to_remove = [
-        *final_bins_dir.glob("*.fa"),
+        *list_bin_fasta_files(final_bins_dir),
         *original_bin_report_dir.glob("input_bins_*.tsv"),
     ]
     if to_remove:
