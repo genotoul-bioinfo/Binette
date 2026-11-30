@@ -151,7 +151,7 @@ def write_bin_info(bins: Iterable[Bin], output: Path, add_contigs: bool = False)
 
         bin_info = {
             "name": bin_obj.name,
-            "origin": ";".join(origins),
+            "origin": ";".join(sorted(origins)),
             "is_original": bin_obj.is_original,
             "original_name": original_name,
             "completeness": bin_obj.completeness,
