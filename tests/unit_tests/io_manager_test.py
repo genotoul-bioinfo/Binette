@@ -1,6 +1,7 @@
 import gzip
 from pathlib import Path
 
+import pandas as pd
 import pytest
 from pyroaring import BitMap
 
@@ -219,6 +220,23 @@ def test_write_bin_info_add_contig(tmp_path, bin1, bin2):
 
     # Check if the file was created and its content matches the expected output
     assert Path(output_file).exists()
+
+
+def test_write_bin_info_sorts_origins(tmp_path):
+    # Iteration order of a set of strings changes between Python processes (hash
+    # randomization): origins must be sorted for the output to be stable. With many
+    # origins, an unsorted cell is almost never in sorted order by chance.
+    origins = [f"set_{i:02d}" for i in range(20)]
+    multi_origin_bin = Bin(contigs=BitMap({1, 2}), name="bin_1", is_original=True)
+    multi_origin_bin.origin = set(origins)
+    multi_origin_bin.score = 80
+    multi_origin_bin.N50 = 500
+
+    output_file = tmp_path / "output.tsv"
+    io_manager.write_bin_info([multi_origin_bin], output_file)
+
+    df = pd.read_csv(output_file, sep="\t")
+    assert df.loc[0, "origin"] == ";".join(origins)
 
 
 def test_write_bins_fasta(tmp_path, bin1, bin2):
